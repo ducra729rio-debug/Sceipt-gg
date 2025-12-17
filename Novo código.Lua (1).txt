@@ -1,0 +1,155 @@
+--#########################################################
+-- SCRIPT LUA: TELEPORTE TOGGLE COM LIMPEZA IMEDIATA
+-- O local de retorno é apagado assim que o jogador retorna a ele.
+-- Isso permite salvar um novo ponto no próximo ciclo.
+--#########################################################
+
+-- Variáveis Globais de Estado e Retorno
+local returnX = nil
+local returnY = nil
+local returnZ = nil
+local estaNaPizzaria = false    
+local isInitialSaveDone = false 
+
+-- Variáveis de Endereço
+local targetAddress = nil 
+local flags = nil         
+local X_OFFSET = 96
+local Y_OFFSET = 100
+local Z_OFFSET = 104
+
+-- #######################################################
+-- COORDENADA FIXA DA PIZZARIA (SEU PONTO 1)
+-- #######################################################
+
+local COORDENADA_PIZZARIA = {
+    x = "-1649.9599609375", 
+    y = "-1243.699951171875", 
+    z = "68.38998413085938"
+}
+
+-- #######################################################
+-- FUNÇÕES ESSENCIAIS DE TELEPORTE E ENDEREÇO
+-- #######################################################
+
+function getTargetAddress()
+    -- Checa se o endereço já foi salvo (busca rápida)
+    if targetAddress and flags then return targetAddress, flags end
+    
+    -- Busca lenta (apenas na 1ª vez)
+    gg.searchNumber("999.765625", gg.TYPE_FLOAT)
+    local results = gg.getResults(1)
+
+    if #results == 0 then
+        gg.alert("Erro ao encontrar endereço de teletransporte. Tente novamente!")
+        return nil, nil
+    end
+
+    -- Armazena permanentemente
+    targetAddress = results[1].address
+    flags = results[1].flags
+    gg.clearResults()
+    
+    return targetAddress, flags
+end
+
+function setCoordinates(x, y, z, address, flags)
+    gg.setValues({
+        {address = address + X_OFFSET, flags = flags, value = x},
+        {address = address + Y_OFFSET, flags = flags, value = y},
+        {address = address + Z_OFFSET, flags = flags, value = z}
+    })
+    gg.clearResults()
+end
+
+-- #######################################################
+-- LÓGICA DE SALVAMENTO E TELEPORTE
+-- #######################################################
+
+function saveCurrentPosition(address, f)
+    -- Salva a posição atual como local de retorno
+    local coords = gg.getValues({
+        {address = address + X_OFFSET, flags = f},
+        {address = address + Y_OFFSET, flags = f},
+        {address = address + Z_OFFSET, flags = f}
+    })
+
+    if #coords == 3 then
+        returnX = coords[1].value
+        returnY = coords[2].value
+        returnZ = coords[3].value
+        isInitialSaveDone = true
+        gg.toast("✅ Novo local de partida salvo.")
+        return true
+    else
+        gg.alert("❌ Erro ao salvar local de partida.")
+        return false
+    end
+end
+
+function alternarTeleporte()
+    local address, f = getTargetAddress()
+    if not address then return end
+    
+    -- Se o jogador NÃO está na Pizzaria E a posição NÃO está salva (limpa)
+    if not estaNaPizzaria and not isInitialSaveDone then
+        -- 1. SALVA UMA NOVA POSIÇÃO
+        if saveCurrentPosition(address, f) then
+             -- 2. VAI PARA A PIZZARIA
+            setCoordinates(COORDENADA_PIZZARIA.x, COORDENADA_PIZZARIA.y, COORDENADA_PIZZARIA.z, address, f)
+            estaNaPizzaria = true
+            gg.toast("🍕 Teleportado para a Pizzaria!")
+        end
+        
+    -- Se o jogador está na Pizzaria E a posição de retorno está salva
+    elseif estaNaPizzaria and returnX and returnY and returnZ then
+        -- 1. VOLTA AO PONTO INICIAL SALVO
+        setCoordinates(returnX, returnY, returnZ, address, f)
+        
+        -- 2. LIMPA A POSIÇÃO IMEDIATAMENTE (NOVO!)
+        returnX = nil
+        returnY = nil
+        returnZ = nil
+        isInitialSaveDone = false
+        estaNaPizzaria = false
+        
+        gg.toast("🔙 Retorno concluído. Posição de retorno limpa.")
+    else
+        -- Caso de erro: Posição não salva corretamente ou algum estado errado.
+        gg.toast("⚠ Erro no estado. Tente Sair e Iniciar novamente.")
+    end
+end
+
+-- #######################################################
+-- INÍCIO DO SCRIPT (Loop Principal)
+-- #######################################################
+
+local showInitialMenu = true
+
+while true do
+    if gg.isVisible() then
+        gg.setVisible(false) 
+        
+        if showInitialMenu then
+            local choice = gg.choice({
+                "🍕 FARM PIZZA (Iniciar Toggle)",
+                "❌ SAIR"
+            }, nil, "Selecione uma Opção:")
+            
+            showInitialMenu = false 
+            
+            if choice == 1 then
+                gg.toast("Modo Toggle Ativado. Ícone do GG: IR ou VOLTAR.")
+                getTargetAddress() -- Garante que o endereço é procurado
+            elseif choice == 2 or choice == nil then
+                gg.toast("Script encerrado.")
+                break 
+            end
+        else
+            -- Executa o Teleporte de Alternância (Toggle)
+            alternarTeleporte()
+        end
+    end
+    
+    gg.sleep(50) 
+end
